@@ -1,0 +1,79 @@
+name: build-images
+
+on:
+  push:
+    branches:
+      - master
+    paths:
+      - 'api/**'
+      - 'app/**'
+
+jobs:
+  filter:
+    runs-on: ubuntu-latest
+    outputs:
+      api_changed: ${{ steps.filter.outputs.api }}
+      app_changed: ${{ steps.filter.outputs.app }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: filter
+        uses: dorny/paths-filter@v3
+        with:
+          filters: |
+            api:
+              - 'api/**'
+            app:
+              - 'app/**'
+
+  set-tag:
+    runs-on: ubuntu-latest
+    needs: filter
+    outputs:
+      tag: ${{ steps.vars.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: set tag
+        id: vars
+        run: |
+          TAG=$(date +%Y%m%d)-$(git rev-parse --short HEAD)
+          echo "tag=$TAG" >> $GITHUB_OUTPUT
+
+  build-api:
+    needs: [ filter, set-tag ]
+    if: needs.filter.outputs.api_changed == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: yc-actions/yc-cr-login@v2
+        with:
+          yc-sa-json-credentials: ${{ secrets.YC_SA_JSON_CREDENTIALS }}
+      - name: build and push API image
+        env:
+          CR_REGISTRY: crpeotdomuljuu8m735b
+          IMAGE_TAG: ${{ needs.set-tag.outputs.tag }}
+        run: |
+          docker buildx build --push \
+           -t cr.yandex/$CR_REGISTRY/oauth-api:$IMAGE_TAG \
+           -t cr.yandex/$CR_REGISTRY/oauth-api:latest \
+           ./api
+
+  build-app:
+    needs: [ filter, set-tag ]
+    if: needs.filter.outputs.app_changed == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: yc-actions/yc-cr-login@v2
+        with:
+          yc-sa-json-credentials: ${{ secrets.YC_SA_JSON_CREDENTIALS }}
+      - name: build and push App image
+        env:
+          CR_REGISTRY: crpeotdomuljuu8m735b
+          IMAGE_TAG: ${{ needs.set-tag.outputs.tag }}
+        run: |
+          docker buildx build --push \
+           -t cr.yandex/$CR_REGISTRY/oauth-app:$IMAGE_TAG \
+           -t cr.yandex/$CR_REGISTRY/oauth-app:latest \
+           ./app
